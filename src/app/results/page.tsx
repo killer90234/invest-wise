@@ -102,6 +102,30 @@ function PieTooltip({ active, payload }: any) {
   return null
 }
 
+function calculateProjectedAmount(monthlyInvestment: number, returnRange: string, years: number): { min: number; max: number } {
+  const match = returnRange.match(/(\d+\.?\d*)\s*[-–]\s*(\d+\.?\d*)/)
+  if (!match || years <= 0 || monthlyInvestment <= 0) return { min: 0, max: 0 }
+
+  const minRate = parseFloat(match[1]) / 100 / 12
+  const maxRate = parseFloat(match[2]) / 100 / 12
+  const months = years * 12
+
+  const futureValue = (r: number) => {
+    if (r === 0) return monthlyInvestment * months
+    return monthlyInvestment * (((Math.pow(1 + r, months) - 1) / r) * (1 + r))
+  }
+
+  return {
+    min: Math.round(futureValue(minRate)),
+    max: Math.round(futureValue(maxRate)),
+  }
+}
+
+function parseDuration(duration: string): number {
+  const match = duration.match(/(\d+)/)
+  return match ? parseInt(match[1]) : 5
+}
+
 export default function ResultsPage() {
   const [recommendation, setRecommendation] = useState<Recommendation | null>(null)
   const [profile, setProfile] = useState<any>(null)
@@ -173,12 +197,17 @@ export default function ResultsPage() {
           ${recommendation.keyObservations.map((o: string) => `<li>${o}</li>`).join('')}
         </ul>
 
-        ${recommendation.plans.map((plan: Plan) => `
+        ${recommendation.plans.map((plan: Plan) => {
+          const dur = parseDuration(plan.idealDuration)
+          const proj = calculateProjectedAmount(plan.monthlyInvestment, plan.expectedReturn, dur)
+          return `
           <div class="plan">
             <h2>${plan.planName}</h2>
             <p><strong>Suitable For:</strong> ${plan.suitableFor}</p>
             <p><strong>Risk Level:</strong> ${plan.riskLevel} | <strong>Expected Return:</strong> ${plan.expectedReturn}</p>
             <p><strong>Monthly Investment:</strong> ${formatCurrency(plan.monthlyInvestment)}</p>
+            <p><strong>Total Invested in ${dur} years:</strong> ${formatCurrency(plan.monthlyInvestment * dur * 12)}</p>
+            <p style="color:#059669;font-size:16px;font-weight:bold;"><strong>Projected Wealth in ${dur} Years:</strong> ${formatCurrency(proj.min)} - ${formatCurrency(proj.max)}</p>
             <p><strong>Ideal Duration:</strong> ${plan.idealDuration}</p>
 
             <h3>Allocation Breakdown</h3>
@@ -200,7 +229,8 @@ export default function ResultsPage() {
 
             <p><strong>Who Should Choose:</strong> ${plan.whoShouldChoose}</p>
           </div>
-        `).join('')}
+          `
+        }).join('')}
 
         <h2>Practical Next Steps</h2>
         <ul>
@@ -343,6 +373,9 @@ export default function ResultsPage() {
               value: a.percentage,
             }))
 
+            const duration = parseDuration(plan.idealDuration)
+            const projected = calculateProjectedAmount(plan.monthlyInvestment, plan.expectedReturn, duration)
+
             return (
               <motion.div
                 key={index}
@@ -379,10 +412,24 @@ export default function ResultsPage() {
                         <p className="font-bold text-gray-900">{plan.idealDuration}</p>
                       </div>
                       <div>
-                        <p className="text-xs text-gray-500">Allocations</p>
-                        <p className="font-bold text-gray-900">{plan.allocations.length} assets</p>
+                        <p className="text-xs text-gray-500">Total Invested</p>
+                        <p className="font-bold text-gray-900">{formatCurrency(plan.monthlyInvestment * duration * 12)}</p>
                       </div>
                     </div>
+
+                    {projected.max > 0 && (
+                      <div className="mt-4 p-4 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl">
+                        <p className="text-sm text-emerald-700 font-medium mb-1">Projected Wealth in {duration} Years</p>
+                        <div className="flex items-baseline gap-2">
+                          <p className="text-2xl sm:text-3xl font-bold text-emerald-600">
+                            {formatCurrency(projected.min)} - {formatCurrency(projected.max)}
+                          </p>
+                        </div>
+                        <p className="text-xs text-emerald-600/70 mt-1">
+                          Based on {plan.expectedReturn} expected annual returns
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <CardContent className="p-5">
